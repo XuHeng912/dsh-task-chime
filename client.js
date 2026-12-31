@@ -5,19 +5,65 @@
  * `@deepseek-ai/dsh-client-ui-session-status` and plays a synthesized chime
  * when a top-level session finishes its work (completion chime) or starts
  * waiting on the user (attention chime: a question, a tool approval, or a
- * plan review). The sidebar's own state dots show the same facts: green for
- * an unread completion, amber for a pending interaction; this plugin only
- * adds the audible cue.
+ * plan review).
+ *
+ * It also renders a status dot into the `sidebar.session.row.leading` slot,
+ * colored like the host's own state dots (green = completed, amber = waiting,
+ * red = failed, spinner = working). The stock workspace browser mounts that
+ * slot only for idle rows, where this component renders nothing, so the
+ * built-in dots are never duplicated; a browser that mounts the slot for
+ * every row (for example a replaced workspace region) gains the dots. The
+ * component reads the status table through its own subscription, so no
+ * assumption is made about the row renderer's internals.
  */
 window.__ModuleLoader__.load({
   id: '@local/task-chime',
-  factory() {
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
     /** Settings used when the synced Config is absent or a field is unset. */
     const DEFAULTS = { completionChime: true, attentionChime: true, volume: 0.5 }
 
     /** Milliseconds a completion chime waits before firing, so a runner that
      * restarts (or a pending interaction that lands) can cancel it. */
     const COMPLETION_DEBOUNCE_MS = 600
+
+    /** Locale namespace for the dot's accessible label. */
+    const LOCALE_NS = 'taskChime'
+
+    /** Dot label dictionaries for the locales this plugin ships. */
+    const dictionaries = {
+      zh: {
+        'status.ongoing': '进行中',
+        'status.warning': '等待处理',
+        'status.done': '已完成',
+        'status.error': '完成但有错误',
+      },
+      en: {
+        'status.ongoing': 'Working',
+        'status.warning': 'Waiting for you',
+        'status.done': 'Finished',
+        'status.error': 'Finished with errors',
+      },
+    }
+
+    /** English fallback for a renderer that passes no locale seat. */
+    const enLabels = dictionaries.en
+
+    /** Theme-token colors, matching the host StateDot palette. */
+    const DOT_COLORS = {
+      done: 'var(--dsw-alias-state-success-primary)',
+      warning: 'var(--dsw-alias-state-warn-primary)',
+      error: 'var(--dsw-alias-state-error-primary)',
+    }
+
+    /** Spinner styles for the working state; names carry this plugin's prefix. */
+    const ONGOING_CSS = [
+      '.task-chime-spinner { display: inline-block; width: 8px; height: 8px; border: 1.5px solid var(--dsw-alias-label-tertiary); border-right-color: transparent; border-bottom-color: transparent; border-left-color: transparent; border-radius: 50%; animation: task-chime-spin 0.9s linear infinite; }',
+      '@keyframes task-chime-spin { to { transform: rotate(360deg); } }',
+      '@media (prefers-reduced-motion: reduce) { .task-chime-spinner { animation: none; } }',
+    ].join('\n')
 
     /** Read one live setting from the synced Config refs. */
     function setting(config, key) {
@@ -135,7 +181,8 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------------ *
-     * Status watching: transition detection over the status snapshot.    *
+     * Status watching: transition detection over the status snapshot,    *
+     * plus a derived per-row dot state for the leading slot component.   *
      * ------------------------------------------------------------------ */
 
     /**
@@ -160,15 +207,16 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Activate the chime engine on one Web page.
-     * @param ctx - Client plugin context carrying `uiSession.sessionStatus`
-     *   and the Session Controller's `sessions` catalog.
+     * Activate the chime engine and the leading-slot status dot on one page.
+     * @param ctx - Client plugin context carrying `uiSession.sessionStatus`,
+     *   the Session Controller's `sessions` catalog, and the locale service.
      * @param config - synced Config refs (volatile fields) or an empty object.
      * @returns the disposer registered by the effect.
      */
     function apply(ctx, config) {
       const statusTable = ctx.uiSession.sessionStatus
       const sessionList = ctx.sessions.list
+      const listSubscribe = typeof sessionList.subscribe === 'function' ? sessionList.subscribe : undefined
 
       /** Previous status facts by session id, for transition detection. */
       const previous = new Map()
@@ -177,6 +225,62 @@ window.__ModuleLoader__.load({
       /** False until the first snapshot has seeded `previous` silently. */
       let primed = false
       let disposed = false
+
+      /* ---- Derived dot state store, read by the slot component. ---- */
+
+      /** Current dot state by top-level session id; absent means no dot. */
+      let dotSnapshot = new Map()
+      const dotListeners = new Set()
+      const dotStore = {
+        getSnapshot: () => dotSnapshot,
+        subscribe(listener) {
+          dotListeners.add(listener)
+          return () => { dotListeners.delete(listener) }
+        },
+      }
+
+      function publishDots(next) {
+        if (next.size === dotSnapshot.size) {
+          let same = true
+          for (const [id, state] of next) {
+            if (dotSnapshot.get(id) !== state) { same = false; break }
+          }
+          if (same) return
+        }
+        dotSnapshot = next
+        for (const listener of [...dotListeners]) listener()
+      }
+
+      /**
+       * The row's status dot, mirroring the host's priority: a pending
+       * interaction outranks live work, which outranks the unread reminder.
+       * Rendered for idle-free rows; returns nothing for idle rows so the
+       * stock browser's own leading decorations stay untouched.
+       */
+      function TaskChimeDot({ sessionId, t }) {
+        const states = React.useSyncExternalStore(dotStore.subscribe, dotStore.getSnapshot)
+        const state = states.get(sessionId)
+        if (state === undefined) return null
+        const label = typeof t === 'function' ? t('status.' + state) : enLabels['status.' + state]
+        if (state === 'ongoing') {
+          return h(React.Fragment, null,
+            h('style', null, ONGOING_CSS),
+            h('span', {
+              style: { display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: '16px', height: '14px' },
+            },
+              h('span', { className: 'task-chime-spinner', role: 'img', 'aria-label': label, title: label })))
+        }
+        return h('span', {
+          style: {
+            display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center',
+            width: '16px', height: '14px', color: DOT_COLORS[state],
+          },
+        },
+          h('span', {
+            style: { width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor' },
+            role: 'img', 'aria-label': label, title: label,
+          }))
+      }
 
       function cancelTimer(rootId) {
         const timer = timers.get(rootId)
@@ -242,6 +346,17 @@ window.__ModuleLoader__.load({
           cancelTimer(rootSessionOf(id, byId))
         }
 
+        /* Dots follow the same priority the host rows use, so the dot beside
+         * a row and the chime for that row never disagree. */
+        const dots = new Map()
+        for (const [id, facts] of snapshot) {
+          if (rootSessionOf(id, byId) !== id) continue
+          if (facts.pendingInteraction !== undefined) { dots.set(id, 'warning'); continue }
+          if (busyRoots.has(id)) { dots.set(id, 'ongoing'); continue }
+          if (facts.completionUnread === true) dots.set(id, facts.completionFailed === true ? 'error' : 'done')
+        }
+        publishDots(dots)
+
         if (!primed) {
           primed = true
           return
@@ -253,21 +368,33 @@ window.__ModuleLoader__.load({
         if (newAttention) play(config, 'attention')
       }
 
+      /* The leading decoration of one session row: stock browsers mount it
+       * only while the row is idle (this component then renders nothing); a
+       * replaced browser that mounts it for every row shows the dot. */
+      ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
+        name: 'sidebar.session.row.leading', id: 'task-chime', order: 50, locale: LOCALE_NS,
+      }, TaskChimeDot))
+
       return ctx.effect(() => {
-        const unsubscribe = statusTable.subscribe(reconcile)
+        const disposeLocale = ctx.locale.register(LOCALE_NS, dictionaries)
+        const unsubscribeStatus = statusTable.subscribe(reconcile)
+        const unsubscribeList = listSubscribe === undefined ? undefined : listSubscribe(reconcile)
         reconcile()
         return () => {
           disposed = true
-          unsubscribe()
+          disposeLocale?.()
+          unsubscribeStatus()
+          unsubscribeList?.()
           for (const timer of timers.values()) clearTimeout(timer)
           timers.clear()
+          dotListeners.clear()
           disposeAudio()
         }
       }, 'task-chime: session status watch')
     }
 
     return {
-      inject: ['uiSession', 'uiSession:sessionStatus', 'sessions'],
+      inject: ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale'],
       apply,
     }
   },

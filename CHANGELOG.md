@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 — 2026-12-31
+
+Status dots in the sidebar's session rows.
+
+- Renders a status dot into the standard `sidebar.session.row.leading` slot:
+  green for a completed conversation, amber while it waits for your answer,
+  approval, or plan review, red when the completion ended with an execution
+  error, and a spinner while work (including subagents) is running.
+- The dot reads the same Session status table as the chime, through its own
+  subscription, so it works with any row renderer that mounts that slot —
+  including sidebar browsers that replace the stock workspace region and
+  therefore lose the built-in dots.
+- In the stock workspace browser the slot only mounts for idle rows, where
+  the dot renders nothing, so the built-in state dots are never duplicated.
+- Accessible label and tooltip in English and Chinese through the Client
+  locale service; colors come from the host theme tokens.
+
 ## 1.0.0 — 2026-12-31
 
 First release.

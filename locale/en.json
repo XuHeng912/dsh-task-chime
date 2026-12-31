@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Task chime",
-    "description": "Plays a soft chime when a conversation finishes its work or starts waiting for your answer, tool approval, or plan review. The sidebar's built-in state dots show the same transitions: green for a completed conversation, amber for one that needs your attention. Volume and each chime can be tuned in the plugin configuration."
+    "description": "Plays a soft chime when a conversation finishes its work or starts waiting for your answer, tool approval, or plan review, and renders status dots on session rows — green for completed, amber for waiting, red for a failed completion — through the standard leading slot, so they also appear in sidebars whose workspace browser was replaced. Volume and each chime can be tuned in the plugin configuration."
   }
 }
