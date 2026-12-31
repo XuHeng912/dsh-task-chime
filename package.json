@@ -1,0 +1,66 @@
+{
+  "name": "@local/task-chime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Play a soft chime when a DSH session finishes its work or needs your answer, approval, or plan review, alongside the sidebar's built-in status dots.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "test",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status"
+      ]
+    }
+  },
+  "author": "Heng Xu (https://github.com/XuHeng912)",
+  "homepage": "https://github.com/XuHeng912/dsh-task-chime#readme",
+  "bugs": {
+    "url": "https://github.com/XuHeng912/dsh-task-chime/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XuHeng912/dsh-task-chime.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "chime",
+    "notifications",
+    "task-alerts"
+  ]
+}

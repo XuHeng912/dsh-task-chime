@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M18 7.6a1.5 1.5 0 0 1 1.5 1.5v0.5a7.2 7.2 0 0 1 5.7 7v2.9a5.4 5.4 0 0 0 1.7 3.9H9.1a5.4 5.4 0 0 0 1.7-3.9v-2.9a7.2 7.2 0 0 1 5.7-7V9.1A1.5 1.5 0 0 1 18 7.6Z" stroke="url(#taskChimeBell)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M14.7 27.4a3.4 3.4 0 0 0 6.6 0" stroke="url(#taskChimeBell)" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="26.4" cy="9.6" r="2.5" fill="#41E1AC"/>
+  <defs>
+    <linearGradient id="taskChimeBell" x1="10" y1="9" x2="27" y2="24" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67C7FE"/>
+      <stop offset="1" stop-color="#4A65E8"/>
+    </linearGradient>
+  </defs>
+</svg>
