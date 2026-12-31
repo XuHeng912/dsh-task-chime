@@ -394,7 +394,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale'],
+      inject: ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale', 'slots'],
       apply,
     }
   },

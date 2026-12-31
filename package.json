@@ -1,6 +1,6 @@
 {
   "name": "@local/task-chime",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Play a soft chime when a DSH session finishes its work or needs your answer, approval, or plan review, alongside the sidebar's built-in status dots.",
   "license": "MIT",

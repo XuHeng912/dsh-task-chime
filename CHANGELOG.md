@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.1 — 2026-12-31
+
+Fixes a browser-side activation failure introduced in 1.1.0.
+
+- Declares the `slots` service in the plugin's inject list. Without it,
+  Cordis rejected the `ctx.slots` read ("cannot get property without
+  inject"), so the plugin failed while activating: neither chimes nor
+  status dots ran. The installer's profile application was unaffected,
+  which is why the failure was not visible there.
+- Adds a regression test that audits every `ctx` service read over the
+  whole lifecycle and fails when one is missing from the inject list.
+
+## 1.1.0 — 2026-12-31
+
 ## 1.1.0 — 2026-12-31
 
 Status dots in the sidebar's session rows.

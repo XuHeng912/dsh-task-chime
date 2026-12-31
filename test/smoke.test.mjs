@@ -179,7 +179,7 @@ test('module registers and activates', async () => {
   assert.ok(loadedModule, 'client.js registers a module')
   assert.equal(loadedModule.id, '@local/task-chime')
   const plugin = loadedModule.factory(makeReactRequire())
-  assert.deepEqual(plugin.inject, ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale'])
+  assert.deepEqual(plugin.inject, ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale', 'slots'])
   assert.equal(typeof plugin.apply, 'function')
 })
 
@@ -316,6 +316,29 @@ function dotSpinner(node) {
   return node.children[1].children[0].props.className
 }
 
+test('every ctx service read during the lifecycle is declared in inject', async () => {
+  resetEngine()
+  const statusTable = new FakeStatusTable()
+  const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
+  const harness = makeContext(statusTable, byId)
+  const plugin = loadedModule.factory(makeReactRequire())
+  const accessed = new Set()
+  const auditedCtx = new Proxy(harness.ctx, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string') accessed.add(prop)
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  plugin.apply(auditedCtx, makeConfig())
+  /* Materialize the slot registration the way the framework would. */
+  for (const injection of harness.slotInjections) injection.callback()
+  /* Service names Cordis resolves through the context proxy. */
+  const serviceReads = [...accessed].filter(name => ['uiSession', 'sessions', 'locale', 'slots'].includes(name))
+  assert.ok(serviceReads.length >= 4, 'the lifecycle exercised the expected services: ' + serviceReads.join(','))
+  for (const name of serviceReads) {
+    assert.ok(plugin.inject.includes(name), `ctx.${name} is read but not declared in inject`)
+  }
+})
 /* ------------------------- status-dot engine ------------------------- */
 
 function harnessWithDots() {
