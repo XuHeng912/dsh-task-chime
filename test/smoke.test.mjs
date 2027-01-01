@@ -2,9 +2,9 @@
  * Smoke tests for the Task chime browser half.
  *
  * Runs the real client.js in Node with a stubbed module loader, a stubbed
- * React (createElement + useSyncExternalStore), a stubbed Cordis context
- * (status table + session list + slots + locale + effect), and a stubbed
- * AudioContext that records every scheduled tone.
+ * Cordis context (status table + session list + effect), and a stubbed
+ * AudioContext that records every scheduled tone. The plugin renders no UI,
+ * so no React, locale, or slot stub is needed.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -72,22 +72,6 @@ function fireWindowEvent(name) {
   for (const listener of [...(windowListeners.get(name) ?? [])]) listener()
 }
 
-/* --- React stub: plain element trees plus a synchronous store read. --- */
-const ReactStub = {
-  Fragment: Symbol.for('task-chime-test-fragment'),
-  createElement(tag, props, ...children) {
-    return { tag, props: props ?? {}, children }
-  },
-  useSyncExternalStore(subscribe, getSnapshot) {
-    return getSnapshot()
-  },
-}
-
-const makeReactRequire = () => spec => {
-  if (spec === 'react') return ReactStub
-  throw new Error('unexpected module request: ' + spec)
-}
-
 /** Minimal session status table double. */
 class FakeStatusTable {
   constructor() {
@@ -108,9 +92,6 @@ class FakeStatusTable {
 /** Build a stub client context around one status table and session list. */
 function makeContext(statusTable, byId) {
   const effectDisposers = []
-  const slotInjections = []
-  const slotRegistrations = []
-  const localeNamespaces = {}
   return {
     ctx: {
       effect(fn) {
@@ -118,25 +99,9 @@ function makeContext(statusTable, byId) {
         effectDisposers.push(dispose)
         return dispose
       },
-      slots: {
-        inject(name, callback) { slotInjections.push({ name, callback }) },
-        register(options, component) {
-          slotRegistrations.push({ options, component })
-          return () => {}
-        },
-      },
-      locale: {
-        register(name, dictionaries) {
-          localeNamespaces[name] = dictionaries
-          return () => { delete localeNamespaces[name] }
-        },
-      },
       sessions: { list: { getSnapshot: () => ({ byId }) } },
       uiSession: { sessionStatus: statusTable },
     },
-    slotInjections,
-    slotRegistrations,
-    localeNamespaces,
     disposeAll() { for (const dispose of effectDisposers.splice(0)) dispose() },
   }
 }
@@ -161,25 +126,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 function completionTones() { return playedTones.filter(tone => tone.type === 'sine') }
 function attentionTones() { return playedTones.filter(tone => tone.type === 'triangle') }
 
-/** Element-tree probe: find the first element with a `style` prop. */
-function styledElements(node, out = []) {
-  if (node == null || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const child of node) styledElements(child, out)
-    return out
-  }
-  if (node.props && node.props.style !== undefined) out.push(node)
-  styledElements(node.children, out)
-  return out
+/** Instantiate the registered factory; the browser half requires no modules. */
+function loadPlugin() {
+  assert.ok(loadedModule, 'client.js registers a module')
+  return loadedModule.factory((name) => {
+    throw new Error('the browser half requires no module: ' + name)
+  })
 }
 
-test('module registers and activates', async () => {
+test('module registers and activates without pulling any module or UI service', async () => {
   resetEngine()
   await import('../client.js')
-  assert.ok(loadedModule, 'client.js registers a module')
+  const plugin = loadPlugin()
   assert.equal(loadedModule.id, '@local/task-chime')
-  const plugin = loadedModule.factory(makeReactRequire())
-  assert.deepEqual(plugin.inject, ['uiSession', 'uiSession:sessionStatus', 'sessions', 'locale', 'slots'])
+  assert.deepEqual(plugin.inject, ['uiSession', 'uiSession:sessionStatus', 'sessions'])
   assert.equal(typeof plugin.apply, 'function')
 })
 
@@ -188,8 +148,7 @@ test('a finished runner plays the completion chime after the debounce', async ()
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const { ctx } = makeContext(statusTable, byId)
-  const plugin = loadedModule.factory(makeReactRequire())
-  plugin.apply(ctx, makeConfig())
+  loadPlugin().apply(ctx, makeConfig())
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false }]])
   assert.equal(playedTones.length, 0)
@@ -205,7 +164,7 @@ test('work resuming within the debounce cancels the chime', async () => {
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const { ctx } = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(ctx, makeConfig())
+  loadPlugin().apply(ctx, makeConfig())
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
   statusTable.publish([['s1', { running: false, pendingInteraction: undefined }]])
@@ -219,7 +178,7 @@ test('a pending interaction plays the attention chime immediately and suppresses
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const { ctx } = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(ctx, makeConfig())
+  loadPlugin().apply(ctx, makeConfig())
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
   statusTable.publish([['s1', { running: false, pendingInteraction: { kind: 'question' } }]])
@@ -237,7 +196,7 @@ test('a running subagent keeps the root busy until it ends', async () => {
     c: { id: 'c', parentId: 'p', origin: 'subagent' },
   }
   const { ctx } = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(ctx, makeConfig())
+  loadPlugin().apply(ctx, makeConfig())
 
   statusTable.publish([
     ['p', { running: true, pendingInteraction: undefined }],
@@ -258,16 +217,51 @@ test('a running subagent keeps the root busy until it ends', async () => {
   assert.equal(completionTones().length, 2, 'one completion chime for the whole root')
 })
 
-test('configuration can mute each chime and scale the volume', async () => {
+test('the attentionChime toggle mutes only the attention chime', async () => {
   resetEngine()
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const { ctx } = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(ctx, makeConfig({ attentionChime: false, volume: 0 }))
+  loadPlugin().apply(ctx, makeConfig({ attentionChime: false, volume: 0.5 }))
+
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'question' } }]])
+  assert.equal(attentionTones().length, 0, 'attention chime muted')
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: false, pendingInteraction: undefined }]])
+  await sleep(750)
+  assert.equal(completionTones().length, 2, 'completion chime still plays')
+})
+
+test('the completionChime toggle mutes only the completion chime', async () => {
+  resetEngine()
+  const statusTable = new FakeStatusTable()
+  const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
+  const { ctx } = makeContext(statusTable, byId)
+  loadPlugin().apply(ctx, makeConfig({ completionChime: false, volume: 0.5 }))
+
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: false, pendingInteraction: undefined }]])
+  await sleep(750)
+  assert.equal(completionTones().length, 0, 'completion chime muted')
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'plan-review' } }]])
+  assert.equal(attentionTones().length, 3, 'attention chime still plays')
+})
+
+test('zero volume mutes both chimes', async () => {
+  resetEngine()
+  const statusTable = new FakeStatusTable()
+  const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
+  const { ctx } = makeContext(statusTable, byId)
+  loadPlugin().apply(ctx, makeConfig({ volume: 0 }))
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
   statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'approval' } }]])
-  assert.equal(attentionTones().length, 0, 'attention chime muted')
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: false, pendingInteraction: undefined }]])
+  await sleep(750)
+  assert.equal(playedTones.length, 0, 'both chimes muted')
 })
 
 test('a suspended AudioContext parks the sound until the next gesture', async () => {
@@ -276,7 +270,7 @@ test('a suspended AudioContext parks the sound until the next gesture', async ()
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const { ctx } = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(ctx, makeConfig())
+  loadPlugin().apply(ctx, makeConfig())
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
   statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'plan-review' } }]])
@@ -293,7 +287,7 @@ test('disposal stops sounds, timers, and the audio context', async () => {
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const harness = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(harness.ctx, makeConfig())
+  loadPlugin().apply(harness.ctx, makeConfig())
 
   statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
   /* One attention chime first, so the lazily created AudioContext exists. */
@@ -310,18 +304,32 @@ test('disposal stops sounds, timers, and the audio context', async () => {
   assert.equal(attentionTones().length, 3, 'no further sound after disposal')
 })
 
-/** Fragment children sit at the node root in the React stub. */
-function dotSpinner(node) {
-  assert.equal(node.tag, ReactStub.Fragment)
-  return node.children[1].children[0].props.className
-}
+test('disposal removes a pending autoplay-unlock listener', async () => {
+  resetEngine()
+  audioState = 'suspended'
+  const statusTable = new FakeStatusTable()
+  const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
+  const harness = makeContext(statusTable, byId)
+  loadPlugin().apply(harness.ctx, makeConfig())
+
+  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
+  statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'question' } }]])
+  assert.equal((windowListeners.get('pointerdown') ?? []).length, 1, 'unlock listener parked')
+  harness.disposeAll()
+  assert.equal((windowListeners.get('pointerdown') ?? []).length, 0, 'unlock listener removed')
+  assert.equal((windowListeners.get('keydown') ?? []).length, 0, 'unlock listener removed')
+  fireWindowEvent('pointerdown')
+  await sleep(30)
+  assert.equal(resumeCount, 0, 'no resume attempt after disposal')
+  assert.equal(attentionTones().length, 0, 'no parked sound after disposal')
+})
 
 test('every ctx service read during the lifecycle is declared in inject', async () => {
   resetEngine()
   const statusTable = new FakeStatusTable()
   const byId = { s1: { id: 's1', parentId: undefined, origin: 'root' } }
   const harness = makeContext(statusTable, byId)
-  const plugin = loadedModule.factory(makeReactRequire())
+  const plugin = loadPlugin()
   const accessed = new Set()
   const auditedCtx = new Proxy(harness.ctx, {
     get(target, prop, receiver) {
@@ -330,110 +338,12 @@ test('every ctx service read during the lifecycle is declared in inject', async 
     },
   })
   plugin.apply(auditedCtx, makeConfig())
-  /* Materialize the slot registration the way the framework would. */
-  for (const injection of harness.slotInjections) injection.callback()
   /* Service names Cordis resolves through the context proxy. */
   const serviceReads = [...accessed].filter(name => ['uiSession', 'sessions', 'locale', 'slots'].includes(name))
-  assert.ok(serviceReads.length >= 4, 'the lifecycle exercised the expected services: ' + serviceReads.join(','))
+  assert.deepEqual(serviceReads.sort(), ['sessions', 'uiSession'])
   for (const name of serviceReads) {
     assert.ok(plugin.inject.includes(name), `ctx.${name} is read but not declared in inject`)
   }
-})
-/* ------------------------- status-dot engine ------------------------- */
-
-function harnessWithDots() {
-  resetEngine()
-  const statusTable = new FakeStatusTable()
-  const byId = {
-    s1: { id: 's1', parentId: undefined, origin: 'root' },
-    s2: { id: 's2', parentId: undefined, origin: 'root' },
-    p: { id: 'p', parentId: undefined, origin: 'root' },
-    c: { id: 'c', parentId: 'p', origin: 'subagent' },
-  }
-  const harness = makeContext(statusTable, byId)
-  loadedModule.factory(makeReactRequire()).apply(harness.ctx, makeConfig())
-  /* The framework materializes an inject callback when the owner slot is
-   * live; run it so the registration is captured. */
-  assert.equal(harness.slotInjections.length, 1)
-  assert.equal(harness.slotInjections[0].name, 'sidebar.session.row.leading')
-  harness.slotInjections[0].callback()
-  assert.equal(harness.slotRegistrations.length, 1)
-  const { options, component } = harness.slotRegistrations[0]
-  return { statusTable, harness, options, component }
-}
-
-test('the leading slot is registered under this plugin with a locale namespace', async () => {
-  const { options } = harnessWithDots()
-  assert.equal(options.name, 'sidebar.session.row.leading')
-  assert.equal(options.id, 'task-chime')
-  assert.equal(options.locale, 'taskChime')
-})
-
-test('dot states follow the session status with the host priority', async () => {
-  const { statusTable, component } = harnessWithDots()
-
-  /* Working: own running, and a parent row busy through a subagent. */
-  statusTable.publish([
-    ['s1', { running: true, pendingInteraction: undefined }],
-    ['p', { running: false, pendingInteraction: undefined }],
-    ['c', { running: true, pendingInteraction: undefined }],
-  ])
-  assert.equal(dotSpinner(component({ sessionId: 's1' })), 'task-chime-spinner')
-  assert.equal(dotSpinner(component({ sessionId: 'p' })), 'task-chime-spinner')
-  /* The subagent row itself renders nothing: only row-level sessions show. */
-  assert.equal(component({ sessionId: 'c' }), null)
-
-  /* A pending interaction outranks live work. */
-  statusTable.publish([['s1', { running: true, pendingInteraction: { kind: 'question' } }]])
-  const warning = component({ sessionId: 's1' })
-  assert.equal(warning.props.style.color, 'var(--dsw-alias-state-warn-primary)')
-
-  /* An unread completion renders done, or error when it failed. */
-  statusTable.publish([
-    ['s1', { running: false, pendingInteraction: undefined, completionUnread: true, completionFailed: false }],
-    ['s2', { running: false, pendingInteraction: undefined, completionUnread: true, completionFailed: true }],
-  ])
-  assert.equal(component({ sessionId: 's1' }).props.style.color, 'var(--dsw-alias-state-success-primary)')
-  assert.equal(component({ sessionId: 's2' }).props.style.color, 'var(--dsw-alias-state-error-primary)')
-
-  /* Idle rows render nothing. */
-  statusTable.publish([
-    ['s1', { running: false, pendingInteraction: undefined }],
-    ['s2', { running: false, pendingInteraction: undefined }],
-  ])
-  assert.equal(component({ sessionId: 's1' }), null)
-  assert.equal(component({ sessionId: 's2' }), null)
-})
-
-test('the dot renders an accessible label and paints through the token palette', async () => {
-  const { statusTable, component } = harnessWithDots()
-  statusTable.publish([['s1', { running: false, pendingInteraction: undefined, completionUnread: true }]])
-
-  const localized = component({ sessionId: 's1', t: key => ({ 'status.done': '已完成' })[key] })
-  const [cell, core] = styledElements(localized)
-  assert.equal(cell.props.style.width, '16px')
-  assert.equal(cell.props.style.color, 'var(--dsw-alias-state-success-primary)')
-  assert.equal(core.props.style.borderRadius, '50%')
-  assert.equal(core.props.role, 'img')
-  assert.equal(core.props['aria-label'], '已完成')
-  assert.equal(core.props.title, '已完成')
-
-  /* Without a locale seat the label falls back to English. */
-  const fallback = component({ sessionId: 's1' })
-  const [, fallbackCore] = styledElements(fallback)
-  assert.equal(fallbackCore.props['aria-label'], 'Finished')
-})
-
-test('dots publish on the first snapshot while chimes stay silent', async () => {
-  const { statusTable, component } = harnessWithDots()
-  statusTable.publish([['s1', { running: true, pendingInteraction: undefined }]])
-  assert.equal(dotSpinner(component({ sessionId: 's1' })), 'task-chime-spinner')
-  assert.equal(playedTones.length, 0, 'the seeding snapshot plays no chime')
-})
-
-test('the locale namespace carries dot labels', async () => {
-  const { harness } = harnessWithDots()
-  assert.ok(harness.localeNamespaces.taskChime, 'namespace registered')
-  assert.equal(harness.localeNamespaces.taskChime.zh['status.done'], '已完成')
-  assert.equal(harness.localeNamespaces.taskChime.en['status.done'], 'Finished')
+  assert.equal(plugin.inject.includes('slots'), false, 'the sound-only half registers no slot')
+  assert.equal(plugin.inject.includes('locale'), false, 'the sound-only half renders no localized text')
 })

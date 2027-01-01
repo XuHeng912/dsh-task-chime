@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.0 — 2026-12-31
+
+Sound-only, low-coupling release.
+
+- The plugin now only plays sounds. It reads the standard Session status table
+  (`uiSession.sessionStatus`) and the Session catalog; it renders no UI, no
+  longer injects `slots` or `locale`, and depends on neither the stock sidebar
+  nor any sidebar-replacing plugin.
+- Removed the `sidebar.session.row.leading` status-dot occupant added in
+  1.1.0. On DSH 0.4.0-rc.2 that slot is mounted by the stock row only for idle
+  rows (where there is no state to show), and a sidebar-replacing plugin cannot
+  render it either: the slots framework gives `renderSlot` only to the entry
+  that declared the child slots, and the stock ui-workspace already declares
+  the row decoration slots, so a replacement registration cannot re-declare
+  them. Sidebars therefore own their status dots. The stock sidebar draws them
+  natively; the Conversation categories plugin 1.4.0+ draws the same primary
+  dot from `useSessionStatus`.
+- Fixed: `completionChime` and `attentionChime` were declared in Config but
+  never read; only `volume` took effect. Both toggles are now honored.
+- Disposal now removes a pending autoplay-unlock listener.
+
 ## 1.1.1 — 2026-12-31
 
 Fixes a browser-side activation failure introduced in 1.1.0.
@@ -14,9 +35,7 @@ Fixes a browser-side activation failure introduced in 1.1.0.
 
 ## 1.1.0 — 2026-12-31
 
-## 1.1.0 — 2026-12-31
-
-Status dots in the sidebar's session rows.
+Status dots in the sidebar's session rows (removed in 1.2.0).
 
 - Renders a status dot into the standard `sidebar.session.row.leading` slot:
   green for a completed conversation, amber while it waits for your answer,
